@@ -1,0 +1,207 @@
+#define _GNU_SOURCE
+
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdbool.h>
+#include <string.h>
+#include <unistd.h>
+#include <errno.h>
+#include <signal.h>
+#include <fcntl.h>
+#include <time.h>
+
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/epoll.h>
+#include <sys/wait.h>
+
+#include <netinet/in.h>
+#include <arpa/inet.h>
+
+
+#define WORKERS 4
+#define PORT 80
+#define MAX_EVENTS 1024
+
+
+static void worker_event_loop(int server_fd){
+
+	struct epoll_event ev, events[MAX_EVENTS];
+	int client_fd, nfds, epollfd, bytes, n;
+	char buffer[4096];
+
+	struct sockaddr_in addr;
+	socklen_t addrlen = sizeof(addr);
+	char client_ip[INET_ADDRSTRLEN];
+
+
+	epollfd = epoll_create1(0);
+
+	if (epollfd == -1) {
+		perror("epoll_create1");
+		exit(EXIT_FAILURE);
+	}
+
+	// register listening ssocket
+	ev.events = EPOLLIN | EPOLLEXCLUSIVE;
+	ev.data.fd = server_fd;
+
+	if (epoll_ctl(epollfd, EPOLL_CTL_ADD, server_fd, &ev) == -1) {
+		perror("epoll_ctl: server_fd");
+		exit(EXIT_FAILURE);
+	}
+
+	for (;;) {
+
+		nfds = epoll_wait(epollfd, events, MAX_EVENTS, -1);
+
+		if (nfds == -1) {
+			perror("epoll_wait");
+			exit(EXIT_FAILURE);
+		}
+
+		for (n = 0; n < nfds; ++n) {
+
+			// new connection
+			if (events[n].data.fd == server_fd) {
+
+				client_fd = accept(server_fd, (struct sockaddr *) &addr, &addrlen);
+				fcntl(client_fd, F_SETFL, fcntl(client_fd, F_GETFL, 0) | O_NONBLOCK);
+				//client_fd = accept(server_fd, NULL, NULL);
+				//client_fd = accept4(server_fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+
+				if (client_fd == -1) {
+					perror("accept");
+					exit(EXIT_FAILURE);
+				}
+
+				// extract client IP 
+				inet_ntop(AF_INET, &addr.sin_addr, client_ip, sizeof(client_ip));
+
+			        //setnonblocking(client_fd);
+
+			        ev.events = EPOLLIN | EPOLLET;
+			        ev.data.fd = client_fd;
+
+			        if (epoll_ctl(epollfd, EPOLL_CTL_ADD, client_fd, &ev) == -1) {
+					perror("epoll_ctl: client_fd");
+					exit(EXIT_FAILURE);
+			        }
+
+			} else {
+				// Client has sent data
+				printf("*** COLLECT-LOGS ... %ld %s %d ***\n", (long)time(NULL), client_ip, getpid());
+				bytes = recv(events[n].data.fd, buffer, sizeof(buffer), 0);
+
+				if (bytes <= 0) {
+					printf("*** Worker PID %d accepted client FD %d. ***\n", getpid(), client_fd);
+
+					epoll_ctl(epollfd, EPOLL_CTL_DEL, events[n].data.fd, NULL);
+					close(events[n].data.fd);
+				} else {
+				    // Process client data here
+				}
+
+			}
+		}
+	}
+
+	close(epollfd);
+}
+
+static void create_worker_pool(int server_fd){
+
+	pid_t pid;
+	
+	for(int i=0; i<WORKERS; i++){
+
+		pid = fork();
+
+		switch (pid) {
+		   case -1:
+		       perror("fork");
+		       exit(EXIT_FAILURE);
+		   case 0:
+		       worker_event_loop(server_fd);
+		       exit(EXIT_SUCCESS);
+		   /*default:
+		       printf("Child is PID %jd\n", (intmax_t) pid);
+		       puts("Parent exiting.");
+		       exit(EXIT_SUCCESS);*/
+		}
+	}
+}
+
+
+int main(int argc, char** argvv){
+
+	/*if (argc < 5) {
+		printf("!!! Error - Not enough input arguments.\n");
+		return EXIT_FAILURE;
+	}*/
+
+	setvbuf(stdout, NULL, _IONBF, 0); //???
+
+	if (signal(SIGCHLD, SIG_IGN) == SIG_ERR) {
+		perror("signal");
+		return EXIT_FAILURE;
+	}
+
+	// one TCP listening server socket
+	// accepts new connection
+	int server_fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);//?
+								      
+	if (server_fd < 0) {
+		perror("socket");
+		return EXIT_FAILURE;
+	}
+
+	int opt = 1;
+	setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
+	if (fcntl(server_fd, F_SETFL, fcntl(server_fd, F_GETFL, 0) | O_NONBLOCK) < 0) {
+		perror("nonblocking");
+		return EXIT_FAILURE;
+	}
+
+	struct sockaddr_in addr = {0};
+
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = INADDR_ANY;
+	addr.sin_port = htons(PORT);
+
+	if (bind(server_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+		perror("bind");
+		return EXIT_FAILURE;
+	}
+
+	if (listen(server_fd, 1024) < 0) {
+		perror("listen");
+		return EXIT_FAILURE;
+	}
+
+	printf("Server listening on port %d\n", PORT);
+
+	printf("parent process-id: %d\n",getpid());
+
+	// create worker pool
+	create_worker_pool(server_fd);
+
+	pid_t pid;
+	int status;
+
+	while(true){
+
+		pid = waitpid(-1,&status,0);
+
+		if(pid > 0){
+			printf("Worker %d terminated\n",pid);
+		}
+	}
+
+	printf("*** All processes are completed. ***\n");
+
+	return 0;
+
+}

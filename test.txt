@@ -1,0 +1,15 @@
+seq 1 1000 | xargs -P 100 -I {} \
+    curl -s http://localhost:8080
+
+ps -ef | grep epoll_server
+
+
+curl http://localhost:8080
+
+gcc -O2 -Wall -Wextra epoll_server.c -o epoll_server
+
+for i in {1..20}; do
+    curl -s http://localhost:8080 &
+done
+
+wait
