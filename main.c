@@ -66,10 +66,9 @@ static void worker_event_loop(int server_fd){
 			// new connection
 			if (events[n].data.fd == server_fd) {
 
-				client_fd = accept(server_fd, (struct sockaddr *) &addr, &addrlen);
-				fcntl(client_fd, F_SETFL, fcntl(client_fd, F_GETFL, 0) | O_NONBLOCK);
+				//client_fd = accept(server_fd, (struct sockaddr *) &addr, &addrlen);
 				//client_fd = accept(server_fd, NULL, NULL);
-				//client_fd = accept4(server_fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+				client_fd = accept4(server_fd, (struct sockaddr *) &addr, &addrlen, SOCK_NONBLOCK | SOCK_CLOEXEC);
 
 				if (client_fd == -1) {
 					perror("accept");
@@ -80,6 +79,7 @@ static void worker_event_loop(int server_fd){
 				inet_ntop(AF_INET, &addr.sin_addr, client_ip, sizeof(client_ip));
 
 			        //setnonblocking(client_fd);
+				//fcntl(client_fd, F_SETFL, fcntl(client_fd, F_GETFL, 0) | O_NONBLOCK);
 
 			        ev.events = EPOLLIN | EPOLLET;
 			        ev.data.fd = client_fd;
@@ -107,6 +107,7 @@ static void worker_event_loop(int server_fd){
 		}
 	}
 
+	close(client_fd);
 	close(epollfd);
 }
 
