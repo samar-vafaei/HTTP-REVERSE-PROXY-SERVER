@@ -124,8 +124,17 @@ static void create_worker_pool(int server_fd){
 		exit(EXIT_FAILURE);
 	}
 
+	int cpu_ids[CPU_SETSIZE];
+	int cpu_count = 0;
+
 	// number of available CPU = number of workers
-	int cpu_count = CPU_COUNT(&cpuset);
+	for (int cpu = 0; cpu < CPU_SETSIZE; cpu++) {
+
+		if (CPU_ISSET(cpu, &cpuset)) {
+			cpu_ids[cpu_count++] = cpu;
+		}
+	}
+
 	printf("Available CPUs: %d\n", cpu_count);
 
 	for(int i=0; i<cpu_count; i++){
@@ -138,9 +147,9 @@ static void create_worker_pool(int server_fd){
 		       exit(EXIT_FAILURE);
 		   case 0:
 		       CPU_ZERO(&cpuset);
-		       CPU_SET(i, &cpuset);
+		       CPU_SET(cpu_ids[i], &cpuset);
 
-		       if (sched_setaffinity(0, sizeof(cpu_set_t), &cpuset) == -1) {
+		       if (sched_setaffinity(0, sizeof(cpuset), &cpuset) == -1) {
 			       perror("sched_setaffinity");
 			       exit(EXIT_FAILURE);
 		       }
