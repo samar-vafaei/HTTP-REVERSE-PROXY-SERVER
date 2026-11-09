@@ -71,8 +71,16 @@ static void worker_event_loop(int server_fd){
 				client_fd = accept4(server_fd, (struct sockaddr *) &addr, &addrlen, SOCK_NONBLOCK | SOCK_CLOEXEC);
 
 				if (client_fd == -1) {
-					perror("accept");
-					exit(EXIT_FAILURE);
+
+					if (errno == EINTR)
+						continue;
+
+					if (errno == EAGAIN || errno == EWOULDBLOCK)
+						break;
+
+					perror("accept4");
+					//exit(EXIT_FAILURE);
+					break;
 				}
 
 				// extract client IP 
@@ -108,7 +116,6 @@ static void worker_event_loop(int server_fd){
 		}
 	}
 
-	close(client_fd);
 	close(epollfd);
 }
 
@@ -176,10 +183,10 @@ int main(int argc, char** argvv){
 
 	setvbuf(stdout, NULL, _IONBF, 0); //???
 
-	if (signal(SIGCHLD, SIG_IGN) == SIG_ERR) {
+	/*if (signal(SIGCHLD, SIG_IGN) == SIG_ERR) {
 		perror("signal");
 		return EXIT_FAILURE;
-	}
+	}*/
 
 	// one TCP listening server socket
 	// accepts new connection
@@ -230,6 +237,24 @@ int main(int argc, char** argvv){
 
 		if(pid > 0){
 			printf("Worker %d terminated\n",pid);
+		}
+
+		if (pid < 0) {
+
+			if (errno == EINTR)
+			    continue;
+
+			if (errno == ECHILD)
+			    break;
+
+			perror("waitpid");
+			break;
+		}
+
+		if (WIFEXITED(status)) {
+			printf("Worker %d exited with status %d\n", pid, WEXITSTATUS(status));
+		} else if (WIFSIGNALED(status)) {
+			printf("Worker %d killed by signal %d\n", pid, WTERMSIG(status));
 		}
 	}
 
