@@ -10,6 +10,7 @@
 #include <signal.h>
 #include <fcntl.h>
 #include <time.h>
+#include <sched.h>
 
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -20,7 +21,6 @@
 #include <arpa/inet.h>
 
 
-#define WORKERS 4
 #define PORT 80
 #define MAX_EVENTS 1024
 
@@ -92,6 +92,7 @@ static void worker_event_loop(int server_fd){
 			} else {
 				// Client has sent data
 				printf("*** COLLECT-LOGS ... %ld %s %d ***\n", (long)time(NULL), client_ip, getpid());
+
 				bytes = recv(events[n].data.fd, buffer, sizeof(buffer), 0);
 
 				if (bytes <= 0) {
@@ -114,8 +115,20 @@ static void worker_event_loop(int server_fd){
 static void create_worker_pool(int server_fd){
 
 	pid_t pid;
-	
-	for(int i=0; i<WORKERS; i++){
+
+	cpu_set_t cpuset;
+	CPU_ZERO(&cpuset);
+
+	if(sched_getaffinity(0, sizeof(cpuset), &cpuset) == -1){
+		perror("sched_getaffinity");
+		exit(EXIT_FAILURE);
+	}
+
+	// number of available CPU = number of workers
+	int cpu_count = CPU_COUNT(&cpuset);
+	printf("Available CPUs: %d\n", cpu_count);
+
+	for(int i=0; i<cpu_count; i++){
 
 		pid = fork();
 
@@ -124,6 +137,16 @@ static void create_worker_pool(int server_fd){
 		       perror("fork");
 		       exit(EXIT_FAILURE);
 		   case 0:
+		       CPU_ZERO(&cpuset);
+		       CPU_SET(i, &cpuset);
+
+		       if (sched_setaffinity(0, sizeof(cpu_set_t), &cpuset) == -1) {
+			       perror("sched_setaffinity");
+			       exit(EXIT_FAILURE);
+		       }
+
+		       printf("Worker PID %d bound to CPU %d\n", getpid(), i);
+
 		       worker_event_loop(server_fd);
 		       exit(EXIT_SUCCESS);
 		   /*default:
