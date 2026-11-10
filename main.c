@@ -34,6 +34,8 @@ static void worker_event_loop(int server_fd){
 	socklen_t addrlen = sizeof(addr);
 	char client_ip[INET_ADDRSTRLEN];
 
+	const char *response;
+
 
 	epoll_fd = epoll_create1(0);
 
@@ -105,15 +107,31 @@ static void worker_event_loop(int server_fd){
 					close(events[n].data.fd);
 				} else {
 				    // Process client data here
-					const char *response =
-						"HTTP/1.1 200 OK\r\n"
-						"Content-Type: text/plain\r\n"
-						"Content-Length: 12\r\n"
-						"Connection: close\r\n"
-						"\r\n"
-						"Hello World!";
+					buffer[bytes] = '\0';
 
-					send(events[n].data.fd, response, strlen(response), 0);
+					char method[16];
+					char request_path[1024];
+					char http_version[16];
+
+					if (sscanf(buffer, "%15s %1023s %15s", method, request_path, http_version) == 3) {
+
+						printf("Method: %s\n", method);
+						printf("Path: %s\n", request_path);
+						printf("HTTP Version: %s\n", http_version);
+
+						if (!strcmp(request_path, "/.svn/collect_logs")) {
+							// Retrieve logs
+							response =
+								"HTTP/1.1 200 OK\r\n"
+								"Content-Type: text/plain\r\n"
+								"Content-Length: 12\r\n"
+								"Connection: close\r\n"
+								"\r\n"
+								"Hello World!";
+
+							send(events[n].data.fd, response, strlen(response), 0);
+						}
+					}							
 				}
 			}
 		}
