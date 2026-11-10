@@ -1,6 +1,5 @@
 #define _GNU_SOURCE
 
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -21,53 +20,51 @@
 #include <arpa/inet.h>
 
 
-#define PORT 80
+#define PORT 8080
 #define MAX_EVENTS 1024
 
 
 static void worker_event_loop(int server_fd){
 
-	struct epoll_event ev, events[MAX_EVENTS];
-	int client_fd, nfds, epollfd, bytes, n;
-	char buffer[4096];
+	struct epoll_event event, events[MAX_EVENTS];
+	int client_fd, nfds, epoll_fd, bytes, n;
+	char buffer[4096] = {0};
 
 	struct sockaddr_in addr;
 	socklen_t addrlen = sizeof(addr);
 	char client_ip[INET_ADDRSTRLEN];
 
 
-	epollfd = epoll_create1(0);
+	epoll_fd = epoll_create1(0);
 
-	if (epollfd == -1) {
+	if (epoll_fd == -1) {
 		perror("epoll_create1");
 		exit(EXIT_FAILURE);
 	}
 
 	// register listening ssocket
-	ev.events = EPOLLIN | EPOLLEXCLUSIVE;
-	ev.data.fd = server_fd;
+	event.events = EPOLLIN | EPOLLET; //EPOLLEXCLUSIVE
+	event.data.fd = server_fd;
 
-	if (epoll_ctl(epollfd, EPOLL_CTL_ADD, server_fd, &ev) == -1) {
+	if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, server_fd, &event) == -1) {
 		perror("epoll_ctl: server_fd");
 		exit(EXIT_FAILURE);
 	}
 
 	for (;;) {
 
-		nfds = epoll_wait(epollfd, events, MAX_EVENTS, -1);
+		nfds = epoll_wait(epoll_fd, events, MAX_EVENTS, -1);
 
 		if (nfds == -1) {
 			perror("epoll_wait");
 			exit(EXIT_FAILURE);
 		}
 
-		for (n = 0; n < nfds; ++n) {
+		for (n = 0; n < nfds; n++) {
 
 			// new connection
-			if (events[n].data.fd == server_fd) {
-
-				//client_fd = accept(server_fd, (struct sockaddr *) &addr, &addrlen);
-				//client_fd = accept(server_fd, NULL, NULL);
+			if (events[n].data.fd == server_fd) {			
+				
 				client_fd = accept4(server_fd, (struct sockaddr *) &addr, &addrlen, SOCK_NONBLOCK | SOCK_CLOEXEC);
 
 				if (client_fd == -1) {
@@ -82,41 +79,47 @@ static void worker_event_loop(int server_fd){
 					//exit(EXIT_FAILURE);
 					break;
 				}
-
+				
 				// extract client IP 
 				inet_ntop(AF_INET, &addr.sin_addr, client_ip, sizeof(client_ip));
+			  
+				event.events = EPOLLIN | EPOLLET;
+				event.data.fd = client_fd;
 
-			        //setnonblocking(client_fd);
-				//fcntl(client_fd, F_SETFL, fcntl(client_fd, F_GETFL, 0) | O_NONBLOCK);
-
-			        ev.events = EPOLLIN | EPOLLET;
-			        ev.data.fd = client_fd;
-
-			        if (epoll_ctl(epollfd, EPOLL_CTL_ADD, client_fd, &ev) == -1) {
+				if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, client_fd, &event) == -1) {
 					perror("epoll_ctl: client_fd");
 					exit(EXIT_FAILURE);
-			        }
-
-			} else {
+				}
+				
+			} else if (events[n].events & EPOLLIN){
+				
 				// Client has sent data
-				printf("*** COLLECT-LOGS ... %ld %s %d ***\n", (long)time(NULL), client_ip, getpid());
-
+				//printf("*** COLLECT-LOGS ... %ld %s %d ***\n", (long)time(NULL), client_ip, getpid());
 				bytes = recv(events[n].data.fd, buffer, sizeof(buffer), 0);
+				printf("Received request:\n%s, number of bytes:%d\n", buffer,bytes);
+				
+				if (bytes == 0) {
+					printf("*** Worker PID %d accepted client FD %d. ***\n", getpid(), client_fd);					
 
-				if (bytes <= 0) {
-					printf("*** Worker PID %d accepted client FD %d. ***\n", getpid(), client_fd);
-
-					epoll_ctl(epollfd, EPOLL_CTL_DEL, events[n].data.fd, NULL);
+					epoll_ctl(epoll_fd, EPOLL_CTL_DEL, events[n].data.fd, NULL);
 					close(events[n].data.fd);
 				} else {
 				    // Process client data here
-				}
+					const char *response =
+						"HTTP/1.1 200 OK\r\n"
+						"Content-Type: text/plain\r\n"
+						"Content-Length: 12\r\n"
+						"Connection: close\r\n"
+						"\r\n"
+						"Hello World!";
 
+					send(events[n].data.fd, response, strlen(response), 0);
+				}
 			}
 		}
 	}
 
-	close(epollfd);
+	close(epoll_fd);
 }
 
 static void create_worker_pool(int server_fd){
