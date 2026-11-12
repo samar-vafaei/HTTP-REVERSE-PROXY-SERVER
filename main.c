@@ -37,10 +37,6 @@ static void worker_event_loop(int server_fd){
 	char *response;
 	struct connection_t *conn;
 
-	char logs[MAX_LOGS_PER_CONNECTION][LOG_MESSAGE_SIZE]={};
-    size_t log_count=0;    
-
-
 	epoll_fd = epoll_create1(0);
 
 	if (epoll_fd == -1) {
@@ -82,7 +78,6 @@ static void worker_event_loop(int server_fd){
 						break;
 
 					perror("accept4");
-					//exit(EXIT_FAILURE);
 					break;
 				}
 				
@@ -92,10 +87,9 @@ static void worker_event_loop(int server_fd){
 				event.events = EPOLLIN | EPOLLET | EPOLLHUP | EPOLLRDHUP;
 				event.data.fd = client_fd;		
 
-				conn = calloc(1, sizeof(struct connection_t));
+				conn = malloc(sizeof(struct connection_t));
 
 				conn->client_fd = client_fd;
-				//conn->request_timestamp = (long)time(NULL);
 
 				snprintf(conn->client_ip,
 						sizeof(conn->client_ip),
@@ -103,14 +97,7 @@ static void worker_event_loop(int server_fd){
 						client_ip);
 				
 				conn->pid = getpid();
-				//event.data.ptr = conn;
 				events[n].data.ptr = conn;
-				
-				
-				printf("**** conn->client_fd %d %d %d\n", event.data.fd,((struct connection_t *) events[n].data.ptr)->client_fd,conn->client_fd);
-				// ((struct connection_t *) event.data.ptr)->request_timestamp = (long)time(NULL);
-				
-				
 
 				if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, client_fd, &event) == -1) {
 					perror("epoll_ctl: client_fd");
@@ -122,12 +109,8 @@ static void worker_event_loop(int server_fd){
 				if (events[n].events & EPOLLIN) {
 
 					//collect logs	
-					//if(conn->client_fd != -1)			
-					//collect_logs((struct connection_t *) events[n].data.ptr);
+					collect_logs(conn);
 					
-						//printf("**** conn->client_fd %d %s %ld\n",events[n].data.fd, event.data.fd,((struct connection_t *) event.data.ptr)->request_timestamp);
-
-
 					// Client has sent data
 					bytes = recv(events[n].data.fd, buffer, sizeof(buffer), 0);
 					
