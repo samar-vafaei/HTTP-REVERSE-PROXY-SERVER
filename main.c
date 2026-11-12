@@ -97,7 +97,9 @@ static void worker_event_loop(int server_fd){
 						client_ip);
 				
 				conn->pid = getpid();
-				events[n].data.ptr = conn;
+
+				//event.data.ptr = conn;
+				events[n].data.ptr = conn;//!!
 
 				if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, client_fd, &event) == -1) {
 					perror("epoll_ctl: client_fd");
@@ -137,7 +139,9 @@ static void worker_event_loop(int server_fd){
 
 							if (!strcmp(request_path, "/.svn/collect_logs")) {
 
-								// Retrieve logs							
+								// Retrieve logs		
+								//void retrieve_connection_logs(shared_log_buffer_t *shared, int client_fd);					
+
 								response =
 									"HTTP/1.1 200 OK\r\n"
 									"Content-Type: text/plain\r\n"
@@ -170,26 +174,25 @@ static void worker_event_loop(int server_fd){
 						}							
 					}
 				} else if (events[n].events & (EPOLLHUP | EPOLLRDHUP)) {
+
 					//connection is closed
-					//events[n].data.ptr = NULL 
 					// Peer hangup or write-side shutdown.
 
-					//connection close
-					//void publish_connection_log(shared_log_buffer_t *shared, connection_t *conn);
+					//void publish_connection_logs(shared_log_buffer_t *shared, connection_t *conn);
 
 					// Process any remaining readable data first.
-					//close_connection(epoll_fd, conn, shared_logs);
-					//epoll_ctl(epoll_fd, EPOLL_CTL_DEL, events[n].data.fd, NULL);
+					epoll_ctl(epoll_fd, EPOLL_CTL_DEL, events[n].data.fd, NULL);
 
-					//close(events[n].data.fd);
-					//close(conn->client_fd);
+					close(events[n].data.fd);
 
-					//free(conn);
+					events[n].data.ptr = NULL;
+
+					free(conn);
 				}
 			}
 		}
 	}
-
+	
 	close(epoll_fd);
 }
 
@@ -208,7 +211,7 @@ static void create_worker_pool(int server_fd){
 	int cpu_ids[CPU_SETSIZE];
 	int cpu_count = 0;
 
-	// number of available CPU = number of workers
+	// number of available CPU cores = number of workers
 	for (int cpu = 0; cpu < CPU_SETSIZE; cpu++) {
 
 		if (CPU_ISSET(cpu, &cpuset)) {
@@ -255,7 +258,7 @@ int main(int argc, char** argvv){
 		return EXIT_FAILURE;
 	}*/
 
-	setvbuf(stdout, NULL, _IONBF, 0); //???
+	//setvbuf(stdout, NULL, _IONBF, 0); //???
 
 	/*if (signal(SIGCHLD, SIG_IGN) == SIG_ERR) {
 		perror("signal");
