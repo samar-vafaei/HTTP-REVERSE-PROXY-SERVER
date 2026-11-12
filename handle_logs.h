@@ -1,14 +1,12 @@
 #ifndef HANDLE_LOGS_H
 #define HANDLE_LOGS_H
 
-
 #include <time.h>
 #include <stdio.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <stdio.h>
 #include <unistd.h>
-
 
 #define MAX_LOGS_PER_CONNECTION 100
 #define LOG_MESSAGE_SIZE 256
