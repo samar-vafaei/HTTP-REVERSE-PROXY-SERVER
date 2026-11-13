@@ -1,106 +1,132 @@
 #include "handle_shared_memory.h"
 
 
-
-
-
-shared_log_buffer_t *shared_logs = mmap(
-    NULL,
-    sizeof(*shared_logs),
-    PROT_READ | PROT_WRITE,
-    MAP_SHARED | MAP_ANONYMOUS,
-    -1,
-    0
-);
-
-if (shared_logs == MAP_FAILED) {
-    perror("mmap");
-    exit(EXIT_FAILURE);
-}
-
-memset(shared_logs, 0, sizeof(*shared_logs));
-
-pthread_mutexattr_t attr;
-
-pthread_mutexattr_init(&attr);
-
-pthread_mutexattr_setpshared(
-    &attr,
-    PTHREAD_PROCESS_SHARED
-);
-
-pthread_mutex_init(&shared_logs->mutex, &attr);
-
-pthread_mutexattr_destroy(&attr);
-
-void publish_connection_logs (shared_log_buffer_t *shared, connection_t *conn) {
+struct shm_buffer_t *shm_buffer_init(void) {
     
-    pthread_mutex_lock(&shared->mutex);
+    struct shm_buffer_t *buffer = mmap(NULL, sizeof(struct shm_buffer_t), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 
-    completed_connection_t *record =
-        &shared->records[shared->head];
-
-    record->connection_id = conn->connection_id;
-    record->worker_pid = conn->worker_pid;
-
-    snprintf(
-        record->client_ip,
-        sizeof(record->client_ip),
-        "%s",
-        conn->client_ip
-    );
-
-    record->accepted_at = conn->accepted_at;
-    record->closed_at = conn->closed_at;
-
-    record->event_count = conn->event_count;
-
-    memcpy(
-        record->events,
-        conn->events,
-        conn->event_count * sizeof(connection_event_t)
-    );
-
-    shared->head =
-        (shared->head + 1) % MAX_COMPLETED_CONNECTIONS;
-
-    if (shared->count < MAX_COMPLETED_CONNECTIONS) {
-        shared->count++;
+    if (buffer == MAP_FAILED) {
+        perror("mmap");
+        return NULL;
     }
 
-    pthread_mutex_unlock(&shared->mutex);
-}
+    pthread_mutexattr_t mutex_attr;
+    pthread_condattr_t cond_attr;
 
-void retrieve_connection_logs(
-    shared_log_buffer_t *shared,
-    int client_fd)
-{
-    completed_connection_t *snapshot =
-        malloc(sizeof(shared->records));
-
-    if (snapshot == NULL)
-        return;
-
-    pthread_mutex_lock(&shared->mutex);
-
-    size_t count = shared->count;
-
-    size_t oldest =
-        (shared->head + MAX_COMPLETED_CONNECTIONS - count)
-        % MAX_COMPLETED_CONNECTIONS;
-
-    for (size_t i = 0; i < count; i++) {
-        size_t index =
-            (oldest + i) % MAX_COMPLETED_CONNECTIONS;
-
-        snapshot[i] = shared->records[index];
+    if (pthread_mutexattr_init(&mutex_attr) != 0) {
+        munmap(buffer, sizeof(*buffer));
+        return NULL;
     }
 
-    pthread_mutex_unlock(&shared->mutex);
+    if (pthread_mutexattr_setpshared(&mutex_attr, PTHREAD_PROCESS_SHARED) != 0) {
+        pthread_mutexattr_destroy(&mutex_attr);
+        return NULL;
+    }
 
-    // Format snapshot as JSON or text.
-    // Send the HTTP response using client_fd.
+    if (pthread_condattr_init(&cond_attr) != 0) {
+        pthread_mutexattr_destroy(&mutex_attr);
+        return NULL;
+    }
 
-    free(snapshot);
+    if (pthread_condattr_setpshared(&cond_attr, PTHREAD_PROCESS_SHARED) != 0) {
+        pthread_condattr_destroy(&cond_attr);
+        return NULL;
+    }
+
+    if (pthread_mutex_init(&buffer->mutex, &mutex_attr) != 0) {
+        pthread_condattr_destroy(&cond_attr);
+        return NULL;
+    }
+
+    if (pthread_cond_init(&buffer->can_read, &cond_attr) != 0) {
+        pthread_mutex_destroy(&buffer->mutex);
+        return NULL;
+    }
+
+    if (pthread_cond_init(&buffer->can_write, &cond_attr) != 0) {
+        pthread_cond_destroy(&buffer->can_read);
+        return NULL;
+    }
+
+    pthread_mutexattr_destroy(&mutex_attr);
+    pthread_condattr_destroy(&cond_attr);
+
+    return buffer;   
 }
+
+// write on shared buffer
+int publish_connection_logs (struct shm_buffer_t* buffer, struct connection_t* conn) {
+
+    if (conn->log_count == 0 || conn->log_count > SHARED_BUFFER_SIZE)
+        return -1;
+
+    pthread_mutex_lock(&buffer->mutex);
+
+    // free space
+    while (SHARED_BUFFER_SIZE - buffer->used < conn->log_count) {
+        pthread_cond_wait(&buffer->can_write, &buffer->mutex);
+    }
+
+    size_t first = SHARED_BUFFER_SIZE - buffer->write_offset;
+
+    if (first > conn->log_count)
+        first = conn->log_count;
+
+    memcpy(buffer->data + buffer->write_offset, conn->logs, first);
+    
+    memcpy(buffer->data, conn->logs + first, conn->log_count - first);
+
+    buffer->write_offset = (buffer->write_offset + conn->log_count) % SHARED_BUFFER_SIZE;
+
+    buffer->used += conn->log_count;
+
+    pthread_cond_signal(&buffer->can_read);
+
+    pthread_mutex_unlock(&buffer->mutex);
+
+    return 0;
+}
+
+// read from shared buffer
+ssize_t retrieve_connection_logs (struct shm_buffer_t* buffer, char* destination, size_t max_len) {
+
+    pthread_mutex_lock(&buffer->mutex);
+
+    while (buffer->used == 0) {
+        pthread_cond_wait(&buffer->can_read, &buffer->mutex);
+    }
+
+    size_t len = buffer->used;
+
+    if (len > max_len)
+        len = max_len;
+
+    size_t first = SHARED_BUFFER_SIZE - buffer->read_offset;
+
+    if (first > len)
+        first = len;
+
+    memcpy(destination,buffer->data + buffer->read_offset,first);
+
+    memcpy(destination + first, buffer->data, len - first);
+
+    buffer->read_offset = (buffer->read_offset + len) % SHARED_BUFFER_SIZE;
+
+    buffer->used -= len;
+
+    pthread_cond_broadcast(&buffer->can_write);
+
+    pthread_mutex_unlock(&buffer->mutex);
+
+    return (ssize_t)len;
+}
+
+    
+
+    
+
+   
+
+    
+
 

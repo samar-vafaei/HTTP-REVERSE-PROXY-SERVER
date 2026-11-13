@@ -1,272 +1,79 @@
-#define _GNU_SOURCE
 
-#include <stdlib.h>
 #include <stdbool.h>
-#include <string.h>
-#include <errno.h>
 #include <signal.h>
 #include <fcntl.h>
-//#include <time.h>
-#include <sched.h>
-
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <sys/epoll.h>
-#include <sys/wait.h>
+#include <netdb.h>
 
 #include "handle_logs.h"
+#include "handle_workers_pool.h"
 
 
-#define PORT 8080
-#define MAX_EVENTS 1024
+int create_upstream_socket(const char *hostname, const char *port) {
 
-#define MAX_LOGS_PER_CONNECTION 100
-#define LOG_MESSAGE_SIZE 256
+    struct addrinfo hints = {0};
+    struct addrinfo *result, *rp;
 
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = IPPROTO_TCP;
 
-static void worker_event_loop(int server_fd){
+    int ret = getaddrinfo(hostname, port, &hints, &result);
 
-	struct epoll_event event, events[MAX_EVENTS];
-	int client_fd, nfds, epoll_fd, bytes, n;
-	char buffer[4096] = {0};
+    if (ret != 0) {
+        fprintf(stderr, "getaddrinfo: %s\n", gai_strerror(ret));
+        return -1;
+    }
 
-	struct sockaddr_in addr;
-	socklen_t addrlen = sizeof(addr);
-	char client_ip[INET_ADDRSTRLEN];
+    int sockfd = -1;
 
-	char *response;
-	struct connection_t *conn;
+    for (rp = result; rp != NULL; rp = rp->ai_next) {
 
-	epoll_fd = epoll_create1(0);
+        sockfd = socket(rp->ai_family, rp->ai_socktype | SOCK_NONBLOCK | SOCK_CLOEXEC, rp->ai_protocol);
 
-	if (epoll_fd == -1) {
-		perror("epoll_create1");
-		exit(EXIT_FAILURE);
-	}
+        if (sockfd == -1)
+            continue;
 
-	// register listening ssocket
-	event.events = EPOLLIN | EPOLLET | EPOLLHUP | EPOLLRDHUP; //EPOLLEXCLUSIVE
-	event.data.fd = server_fd;
+        ret = connect(sockfd, rp->ai_addr, rp->ai_addrlen);
 
-	if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, server_fd, &event) == -1) {
-		perror("epoll_ctl: server_fd");
-		exit(EXIT_FAILURE);
-	}
+        if (ret == 0) {
+            // Connected immediately
+            break;
+        }
 
-	for (;;) {
+        if (errno == EINPROGRESS) {
+            // Connection is being established asynchronously
+            break;
+        }
 
-		nfds = epoll_wait(epoll_fd, events, MAX_EVENTS, -1);
+        close(sockfd);
+        sockfd = -1;
+    }
 
-		if (nfds == -1) {
-			perror("epoll_wait");
-			exit(EXIT_FAILURE);
-		}
+    freeaddrinfo(result);
 
-		for (n = 0; n < nfds; n++) {			
-
-			// new connection
-			if (events[n].data.fd == server_fd) {	
-
-				client_fd = accept4(server_fd, (struct sockaddr *) &addr, &addrlen, SOCK_NONBLOCK | SOCK_CLOEXEC);
-
-				if (client_fd == -1) {
-
-					if (errno == EINTR)
-						continue;
-
-					if (errno == EAGAIN || errno == EWOULDBLOCK)
-						break;
-
-					perror("accept4");
-					break;
-				}
-				
-				//extract client IP 
-				inet_ntop(AF_INET, &addr.sin_addr, client_ip, sizeof(client_ip));
-			  
-				event.events = EPOLLIN | EPOLLET | EPOLLHUP | EPOLLRDHUP;
-				event.data.fd = client_fd;		
-
-				conn = malloc(sizeof(struct connection_t));
-
-				conn->client_fd = client_fd;
-
-				snprintf(conn->client_ip,
-						sizeof(conn->client_ip),
-						"%s",
-						client_ip);
-				
-				conn->pid = getpid();
-
-				//event.data.ptr = conn;
-				events[n].data.ptr = conn;
-
-				if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, client_fd, &event) == -1) {
-					perror("epoll_ctl: client_fd");
-					exit(EXIT_FAILURE);
-				}
-				
-			} else {
-				//events[n].data.fd --> new client connection fd
-				if (events[n].events & EPOLLIN) {
-
-					//collect logs	
-					collect_logs(conn);
-					
-					// Client has sent data
-					bytes = recv(events[n].data.fd, buffer, sizeof(buffer), 0);
-
-					if (bytes == 0) {
-
-						//printf("Received request:\n%s, number of bytes:%d\n", buffer,bytes);
-						
-					} else {
-
-						// Process received data.
-						printf("*** Worker PID %d accepted client FD %d. ***\n", getpid(), client_fd);
-
-						// Process client data here
-						buffer[bytes] = '\0';
-
-						char method[16];
-						char request_path[1024];
-						char http_version[16];
-
-						if (sscanf(buffer, "%15s %1023s %15s", method, request_path, http_version) == 3) {
-
-							printf("Method: %s\n", method);
-							printf("Path: %s\n", request_path);
-							printf("HTTP Version: %s\n", http_version);
-
-							if (!strcmp(request_path, "/.svn/collect_logs")) {
-
-								// Retrieve logs		
-								//void retrieve_connection_logs(shared_log_buffer_t *shared, int client_fd);					
-
-								response =
-									"HTTP/1.1 200 OK\r\n"
-									"Content-Type: text/plain\r\n"
-									"Content-Length: 12\r\n"
-									"Connection: close\r\n"
-									"\r\n"
-									"Hello World!";
-
-								//const char *body = events[n].data.ptr;
-								//struct log_msg* test = events[n].data.ptr;
-								//printf("*** COLLECT-LOGS ... %ld %s %d ***\n", test->timestamp, test->client_ip, test->pid);
-								// const char *body = "Hello from epoll worker!\n";
-
-								/*char response[1024];
-								int len = snprintf(
-									response,
-									sizeof(response),
-									"HTTP/1.1 200 OK\r\n"
-									"Content-Type: text/plain\r\n"
-									"Connection: close\r\n"
-									"Content-Length: %zu\r\n"
-									"\r\n"
-									"%s",
-									strlen(body),
-									body
-								);*/
-
-								send(events[n].data.fd, response, strlen(response), 0);
-							} 						
-						}			
-					} 
-				} 
-				
-				if (events[n].events & (EPOLLHUP | EPOLLRDHUP)) {
-
-					//connection is closed
-					// Peer hangup or write-side shutdown.
-
-					//void publish_connection_logs(shared_log_buffer_t *shared, connection_t *conn);
-
-					// Process any remaining readable data first.
-					
-					epoll_ctl(epoll_fd, EPOLL_CTL_DEL, events[n].data.fd, NULL);
-					events[n].data.ptr = NULL;
-				}
-			}
-		}
-	}
-
-	close(epoll_fd);
-}
-
-static void create_worker_pool(int server_fd){
-
-	pid_t pid;
-
-	cpu_set_t cpuset;
-	CPU_ZERO(&cpuset);
-
-	if(sched_getaffinity(0, sizeof(cpuset), &cpuset) == -1){
-		perror("sched_getaffinity");
-		exit(EXIT_FAILURE);
-	}
-
-	int cpu_ids[CPU_SETSIZE];
-	int cpu_count = 0;
-
-	// number of available CPU cores = number of workers
-	for (int cpu = 0; cpu < CPU_SETSIZE; cpu++) {
-
-		if (CPU_ISSET(cpu, &cpuset)) {
-			cpu_ids[cpu_count++] = cpu;
-		}
-	}
-
-	printf("Available CPUs: %d\n", cpu_count);
-
-	for(int i=0; i<cpu_count; i++){
-
-		pid = fork();
-
-		switch (pid) {
-		   case -1:
-		       perror("fork");
-		       exit(EXIT_FAILURE);
-		   case 0:
-		       CPU_ZERO(&cpuset);
-		       CPU_SET(cpu_ids[i], &cpuset);
-
-		       if (sched_setaffinity(0, sizeof(cpuset), &cpuset) == -1) {
-			       perror("sched_setaffinity");
-			       exit(EXIT_FAILURE);
-		       }
-
-		       printf("Worker PID %d bound to CPU %d\n", getpid(), i);
-
-		       worker_event_loop(server_fd);
-		       exit(EXIT_SUCCESS);
-		   /*default:
-		       printf("Child is PID %jd\n", (intmax_t) pid);
-		       puts("Parent exiting.");
-		       exit(EXIT_SUCCESS);*/
-		}
-	}
+    return sockfd;
 }
 
 
-int main(int argc, char** argvv){
+int main(int argc, char** argv) {
 
-	/*if (argc < 5) {
+	if (argc < 5) {
 		printf("!!! Error - Not enough input arguments.\n");
 		return EXIT_FAILURE;
-	}*/
+	}
 
-	//setvbuf(stdout, NULL, _IONBF, 0); //???
+	int PORT;
+	if (!strcmp(argv[1],"--inbound")) {
 
-	/*if (signal(SIGCHLD, SIG_IGN) == SIG_ERR) {
-		perror("signal");
-		return EXIT_FAILURE;
-	}*/
+		char* separator = strrchr(argv[2], ':');
 
-	// one TCP listening server socket
-	// accepts new connection
-	int server_fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);//?
+		if (separator != NULL) {
+			PORT = atoi(separator + 1);
+		}
+	}
+
+	// client-side: TCP listening server socket
+	int server_fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
 								      
 	if (server_fd < 0) {
 		perror("socket");
@@ -298,44 +105,32 @@ int main(int argc, char** argvv){
 	}
 
 	printf("Server listening on port %d\n", PORT);
-
 	printf("parent process-id: %d\n",getpid());
 
+	// backend server-side socket
+	int upstream_fd;
+	if (!strcmp(argv[3],"--outbound")) 
+		upstream_fd = create_upstream_socket(argv[4], "80");
+
+    if (upstream_fd == -1) {
+        perror("Could not connect to upstream");
+        return EXIT_FAILURE;
+    }
+
+	// initialize shared buffer pool
+	struct shm_buffer_t *shm_buffer = shm_buffer_init();
+
+    if (!shm_buffer)
+        return EXIT_FAILURE;
+
 	// create worker pool
-	create_worker_pool(server_fd);
+	create_worker_pool(server_fd, shm_buffer);
 
-	pid_t pid;
-	int status;
+	// handle worker termination 
+	handle_worker_termination();
 
-	while(true){
-
-		pid = waitpid(-1,&status,0);
-
-		if(pid > 0){
-			printf("Worker %d terminated\n",pid);
-		}
-
-		if (pid < 0) {
-
-			if (errno == EINTR)
-			    continue;
-
-			if (errno == ECHILD)
-			    break;
-
-			perror("waitpid");
-			break;
-		}
-
-		if (WIFEXITED(status)) {
-			printf("Worker %d exited with status %d\n", pid, WEXITSTATUS(status));
-		} else if (WIFSIGNALED(status)) {
-			printf("Worker %d killed by signal %d\n", pid, WTERMSIG(status));
-		}
-	}
-
-	printf("*** All processes are completed. ***\n");
+	close(server_fd);
+	close(upstream_fd);
 
 	return 0;
-
 }
