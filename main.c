@@ -99,7 +99,7 @@ static void worker_event_loop(int server_fd){
 				conn->pid = getpid();
 
 				//event.data.ptr = conn;
-				events[n].data.ptr = conn;//!!
+				events[n].data.ptr = conn;
 
 				if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, client_fd, &event) == -1) {
 					perror("epoll_ctl: client_fd");
@@ -116,7 +116,12 @@ static void worker_event_loop(int server_fd){
 					// Client has sent data
 					bytes = recv(events[n].data.fd, buffer, sizeof(buffer), 0);
 
-					if (bytes > 0) {
+					if (bytes == 0) {
+
+						//printf("Received request:\n%s, number of bytes:%d\n", buffer,bytes);
+						
+					} else {
+
 						// Process received data.
 						printf("*** Worker PID %d accepted client FD %d. ***\n", getpid(), client_fd);
 
@@ -168,18 +173,6 @@ static void worker_event_loop(int server_fd){
 								send(events[n].data.fd, response, strlen(response), 0);
 							} 						
 						}			
-					} else if (bytes == 0) {
-
-						// Peer performed orderly shutdown.
-						epoll_ctl(epoll_fd, EPOLL_CTL_DEL, events[n].data.fd, NULL);
-						close(events[n].data.fd);
-						events[n].data.ptr = NULL;
-						free(conn);
-
-						continue;
-
-						//printf("Received request:\n%s, number of bytes:%d\n", buffer,bytes);
-
 					} 
 				} 
 				
@@ -191,13 +184,9 @@ static void worker_event_loop(int server_fd){
 					//void publish_connection_logs(shared_log_buffer_t *shared, connection_t *conn);
 
 					// Process any remaining readable data first.
+					
 					epoll_ctl(epoll_fd, EPOLL_CTL_DEL, events[n].data.fd, NULL);
-
-					close(events[n].data.fd);
-
 					events[n].data.ptr = NULL;
-
-					free(conn);
 				}
 			}
 		}
