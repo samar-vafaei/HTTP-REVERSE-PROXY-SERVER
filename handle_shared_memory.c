@@ -1,14 +1,6 @@
-#include <pthread.h>
+#include "handle_shared_memory.h"
 
-typedef struct {
-    completed_connection_t records[MAX_COMPLETED_CONNECTIONS];
 
-    size_t head;
-    size_t count;
-
-    pthread_mutex_t mutex;
-
-} shared_log_buffer_t;
 
 
 
@@ -41,10 +33,8 @@ pthread_mutex_init(&shared_logs->mutex, &attr);
 
 pthread_mutexattr_destroy(&attr);
 
-void publish_connection_log(
-    shared_log_buffer_t *shared,
-    connection_t *conn)
-{
+void publish_connection_logs (shared_log_buffer_t *shared, connection_t *conn) {
+    
     pthread_mutex_lock(&shared->mutex);
 
     completed_connection_t *record =

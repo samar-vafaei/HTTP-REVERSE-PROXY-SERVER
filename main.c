@@ -115,13 +115,9 @@ static void worker_event_loop(int server_fd){
 					
 					// Client has sent data
 					bytes = recv(events[n].data.fd, buffer, sizeof(buffer), 0);
-					
-					if (bytes == 0) {
 
-						printf("Received request:\n%s, number of bytes:%d\n", buffer,bytes);
-
-					} else {
-
+					if (bytes > 0) {
+						// Process received data.
 						printf("*** Worker PID %d accepted client FD %d. ***\n", getpid(), client_fd);
 
 						// Process client data here
@@ -171,9 +167,23 @@ static void worker_event_loop(int server_fd){
 
 								send(events[n].data.fd, response, strlen(response), 0);
 							} 						
-						}							
-					}
-				} else if (events[n].events & (EPOLLHUP | EPOLLRDHUP)) {
+						}			
+					} else if (bytes == 0) {
+
+						// Peer performed orderly shutdown.
+						epoll_ctl(epoll_fd, EPOLL_CTL_DEL, events[n].data.fd, NULL);
+						close(events[n].data.fd);
+						events[n].data.ptr = NULL;
+						free(conn);
+
+						continue;
+
+						//printf("Received request:\n%s, number of bytes:%d\n", buffer,bytes);
+
+					} 
+				} 
+				
+				if (events[n].events & (EPOLLHUP | EPOLLRDHUP)) {
 
 					//connection is closed
 					// Peer hangup or write-side shutdown.
@@ -192,7 +202,7 @@ static void worker_event_loop(int server_fd){
 			}
 		}
 	}
-	
+
 	close(epoll_fd);
 }
 
