@@ -14,7 +14,10 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 	char *response;
 	struct connection_t *conn;
 	char* body;
-	size_t max_len;
+
+	char method[16];
+	char request_path[1024];
+	char http_version[16];
 
 
 	epoll_fd = epoll_create1(0);
@@ -86,13 +89,12 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 				}
 				
 			} else {
-				// new client connection 
+				// Client has sent data
 				if (events[n].events & EPOLLIN) {
 
 					//collect logs of each connection	
 					collect_logs(conn);
 					
-					// Client has sent data
 					bytes = recv(events[n].data.fd, buffer, sizeof(buffer), 0);
 
 					if (bytes == 0) {
@@ -102,40 +104,15 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 					} else {
 
 						// Process received data.
-						printf("*** Worker PID %d accepted client FD %d. ***\n", getpid(), client_fd);
-
-						// Process client data here
 						buffer[bytes] = '\0';
-
-						char method[16];
-						char request_path[1024];
-						char http_version[16];
 
 						if (sscanf(buffer, "%15s %1023s %15s", method, request_path, http_version) == 3) {
 
-							printf("Method: %s\n", method);
-							printf("Path: %s\n", request_path);
-							printf("HTTP Version: %s\n", http_version);
-
 							if (!strcmp(request_path, "/.svn/collect_logs")) {
 
-								// Retrieve logs		
-								retrieve_connection_logs (shm_buffer, body, max_len);					
+								// Retrieve logs from shared memory		
+								retrieve_connection_logs (shm_buffer, body, MAX_LEN);					
 
-								// response =
-								// 	"HTTP/1.1 200 OK\r\n"
-								// 	"Content-Type: text/plain\r\n"
-								// 	"Content-length: 12\r\n"
-								// 	"Connection: close\r\n"
-								// 	"\r\n"
-								// 	"Hello World!";
-
-								//const char *body = events[n].data.ptr;
-								//struct log_msg* test = events[n].data.ptr;
-								//printf("*** COLLECT-LOGS ... %ld %s %d ***\n", test->timestamp, test->client_ip, test->pid);
-								// const char *body = "Hello from epoll worker!\n";
-
-								//char response[1024];
 								len = snprintf(
 										response,
 										sizeof(response),
@@ -151,18 +128,15 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 
 								send(events[n].data.fd, response, strlen(response), 0);
 							} 						
-						}			
+						}		
 					} 
 				} 
-				
 				//connection is closed
 				// Peer hangup or write-side shutdown.
 				if (events[n].events & (EPOLLHUP | EPOLLRDHUP)) {
 
 					// write each connection logs on the shared memory buffer
 					publish_connection_logs (shm_buffer, conn);
-
-					// Process any remaining readable data first.
 
 					epoll_ctl(epoll_fd, EPOLL_CTL_DEL, events[n].data.fd, NULL);
 					events[n].data.ptr = NULL;

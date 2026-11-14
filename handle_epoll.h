@@ -13,6 +13,7 @@
 
 
 #define MAX_EVENTS 1024
+#define MAX_LEN 1024
 
 void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer);
 

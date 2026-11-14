@@ -1,7 +1,7 @@
 #include "handle_shared_memory.h"
 
 
-struct shm_buffer_t *shm_buffer_init(void) {
+struct shm_buffer_t* shm_buffer_init(void) {
     
     struct shm_buffer_t *buffer = mmap(NULL, sizeof(struct shm_buffer_t), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 
@@ -54,7 +54,7 @@ struct shm_buffer_t *shm_buffer_init(void) {
     return buffer;   
 }
 
-// write on shared buffer
+// write on shared memory buffer
 int publish_connection_logs (struct shm_buffer_t* buffer, struct connection_t* conn) {
 
     if (conn->log_count == 0 || conn->log_count > SHARED_BUFFER_SIZE)
@@ -67,14 +67,15 @@ int publish_connection_logs (struct shm_buffer_t* buffer, struct connection_t* c
         pthread_cond_wait(&buffer->can_write, &buffer->mutex);
     }
 
-    size_t first = SHARED_BUFFER_SIZE - buffer->write_offset;
+    size_t free = SHARED_BUFFER_SIZE - buffer->write_offset;
 
-    if (first > conn->log_count)
-        first = conn->log_count;
+    if (free > conn->log_count)
+        free = conn->log_count;
 
-    memcpy(buffer->data + buffer->write_offset, conn->logs, first);
+    memcpy(buffer->data + buffer->write_offset, conn->logs, free);
     
-    memcpy(buffer->data, conn->logs + first, conn->log_count - first);
+    // circular-buffer mechanism -- rewrite the used part of shared memory
+    memcpy(buffer->data, conn->logs + free, conn->log_count - free);
 
     buffer->write_offset = (buffer->write_offset + conn->log_count) % SHARED_BUFFER_SIZE;
 
@@ -87,7 +88,7 @@ int publish_connection_logs (struct shm_buffer_t* buffer, struct connection_t* c
     return 0;
 }
 
-// read from shared buffer
+// read from shared memory buffer
 ssize_t retrieve_connection_logs (struct shm_buffer_t* buffer, char* destination, size_t max_len) {
 
     pthread_mutex_lock(&buffer->mutex);

@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
 
-	// initialize shared buffer pool
+	// initialize shared memory buffer
 	struct shm_buffer_t *shm_buffer = shm_buffer_init();
 
     if (!shm_buffer)
