@@ -121,7 +121,7 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 
 					if (bytes == 0) {
 
-						printf("Received request:\n%s, number of bytes:%d\n", buffer,bytes);						
+						// printf("Received request:\n%s, number of bytes:%d\n", buffer,bytes);														
 						
 					} else {
 
@@ -147,11 +147,12 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 									"HTTP/1.1 200 OK\r\n"
 									"Content-Type: text/plain\r\n"									
 									"Connection: close\r\n"
-									"Content-Length: 0\r\n";
+									"Content-Length: 0\r\n"
+									"\r\n";									
 								
 									printf("**** RESPONSE: %s ****\n",RESPONSE);
 
-									printf("Number of bytes ssent: %d\n",send(test->client_fd, RESPONSE, strlen(RESPONSE), 0));	
+									printf("Number of bytes sent: %d\n",send(test->client_fd, RESPONSE, strlen(RESPONSE), 0));	
 								}
 								
 								printf("========== SHARED BUFFER ==========\n");
