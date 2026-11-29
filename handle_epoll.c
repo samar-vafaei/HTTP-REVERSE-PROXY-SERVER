@@ -11,7 +11,7 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 	socklen_t addrlen = sizeof(addr);
 	char client_ip[INET_ADDRSTRLEN];
 
-	//char *response;
+	char *RESPONSE;
 	char response[8192] = {0};
 	struct connection_t *conn;
 	//char* body;
@@ -139,6 +139,21 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 								nBYTES = retrieve_connection_logs (shm_buffer, body, MAX_LEN);
 								printf("read-buffer: %zu\n",nBYTES);
 
+								if(nBYTES == 0){
+
+									printf("*********************\n");
+
+									RESPONSE =							
+									"HTTP/1.1 200 OK\r\n"
+									"Content-Type: text/plain\r\n"
+									"Content-Length: 0"
+									"Connection: close";
+								
+									printf("**** RESPONSE: %s ****\n",RESPONSE);
+
+									printf("Number of bytes ssent: %d\n",send(test->client_fd, RESPONSE, strlen(RESPONSE), 0));	
+								}
+								
 								printf("========== SHARED BUFFER ==========\n");
 
 								fwrite(body, 1, nBYTES, stdout);
@@ -174,19 +189,7 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 								printf("Number of bytes sent: %d\n",send(test->client_fd, response, response_len, 0));
 							} else {
 								// handle other incoming HTTP request
-								collect_logs(event.data.ptr);
-
-								// response =
-								// "HTTP/1.1 200 OK\r\n"
-								// "Content-Type: text/plain\r\n"
-								// "Content-Length: 12\r\n"
-								// "Connection: close\r\n"
-								// "\r\n"
-								// "Hello World!";
-
-								// printf("**** response: %s ****\n",response);
-
-								// printf("Number of bytes ssent: %d\n",send(test->client_fd, response, strlen(response), 0));								
+								collect_logs(event.data.ptr);															
 							}
 						}	
 					} 
@@ -204,8 +207,8 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 					//printf("conn_logs:%s",conn->logs[10][256]);
 
 					
-					//free(conn);
-					//close(client_fd);
+					free(conn);
+					close(client_fd);
 					epoll_ctl(epoll_fd, EPOLL_CTL_DEL, test->client_fd, NULL);
 					//events[n].data.ptr = NULL;
 					//free(conn);
