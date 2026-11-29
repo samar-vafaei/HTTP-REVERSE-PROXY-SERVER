@@ -1,7 +1,7 @@
 
 CC = gcc
 
-CFLAGS = -O2
+CFLAGS = -g -O0
 
 TARGET = proxy-server
 

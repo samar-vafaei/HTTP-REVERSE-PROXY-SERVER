@@ -112,16 +112,16 @@ int main(int argc, char** argv) {
 	if (!strcmp(argv[3],"--outbound")) 
 		upstream_fd = create_upstream_socket(argv[4], "80");
 
-    if (upstream_fd == -1) {
-        perror("Could not connect to upstream");
-        return EXIT_FAILURE;
-    }
+	if (upstream_fd == -1) {
+		perror("Could not connect to upstream");
+		return EXIT_FAILURE;
+	}
 
 	// initialize shared memory buffer
 	struct shm_buffer_t *shm_buffer = shm_buffer_init();
 
-    if (!shm_buffer)
-        return EXIT_FAILURE;
+	if (!shm_buffer)
+		return EXIT_FAILURE;
 
 	// create worker pool
 	create_worker_pool(server_fd, shm_buffer);

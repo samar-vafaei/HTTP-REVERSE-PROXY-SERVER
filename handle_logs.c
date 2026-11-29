@@ -3,6 +3,13 @@
 
 void collect_logs (struct connection_t* conn) {
 
+    /*printf("**** client_ip-1: %s ****\n", conn->client_ip);
+    printf("**** client_fd-1: %d ****\n", conn->client_fd);
+    printf("**** pid-1: %d ****\n", conn->pid);
+    printf("**** log_count-1: %d ****\n", conn->log_count);
+    printf("**** logs-1: %s ****\n", conn->logs[conn->log_count]);*/
+
+
     if (conn->log_count >= MAX_LOGS_PER_CONNECTION)
         return;
 
@@ -23,6 +30,8 @@ void collect_logs (struct connection_t* conn) {
         "%s",
         message
     );
+
+    //printf("**** logs-1: %s ****\n", conn->logs[conn->log_count]);
     
     conn->log_count = ++log_id;
 }

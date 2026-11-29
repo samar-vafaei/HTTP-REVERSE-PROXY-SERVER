@@ -69,17 +69,39 @@ int publish_connection_logs (struct shm_buffer_t* buffer, struct connection_t* c
 
     size_t free = SHARED_BUFFER_SIZE - buffer->write_offset;
 
-    if (free > conn->log_count)
-        free = conn->log_count;
+    size_t total_bytes = 0;
+    for (size_t i = 0; i < conn->log_count; i++) {
+        total_bytes += strlen(conn->logs[i]);
+    }
+
+    if (free > total_bytes)
+        free = total_bytes;
 
     memcpy(buffer->data + buffer->write_offset, conn->logs, free);
     
     // circular-buffer mechanism -- rewrite the used part of shared memory
-    memcpy(buffer->data, conn->logs + free, conn->log_count - free);
+    memcpy(buffer->data, conn->logs + free, total_bytes - free);
 
-    buffer->write_offset = (buffer->write_offset + conn->log_count) % SHARED_BUFFER_SIZE;
+    buffer->write_offset = (buffer->write_offset + total_bytes) % SHARED_BUFFER_SIZE;
 
-    buffer->used += conn->log_count;
+    buffer->used += total_bytes;
+
+    printf("========== SOURCE LOGS ==========\n");
+
+    fwrite(conn->logs, 1, total_bytes, stdout);
+
+    printf("\nLog count: %zu\n", total_bytes);
+
+     // DEBUG: Print shared buffer content
+    printf("========== SHARED BUFFER ==========\n");
+
+    fwrite(buffer->data, 1, buffer->used, stdout);
+
+    printf("\n===================================\n");
+
+    printf("Write offset: %zu\n", buffer->write_offset);
+    printf("Used bytes: %zu\n", buffer->used);
+
 
     pthread_cond_signal(&buffer->can_read);
 

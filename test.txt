@@ -13,3 +13,6 @@ for i in {1..20}; do
 done
 
 wait
+
+gcc -o proxy-server main.c handle_epoll.c handle_logs.c handle_workers_pool.c handle_shared_memory.c
+./proxy-server --inbound 0.0.0.0:80 --outbound upstream.com
