@@ -115,8 +115,12 @@ ssize_t retrieve_connection_logs (struct shm_buffer_t* buffer, char* destination
 
     pthread_mutex_lock(&buffer->mutex);
 
-    while (buffer->used == 0) {
-        pthread_cond_wait(&buffer->can_read, &buffer->mutex);
+    // while (buffer->used == 0) {
+    //     pthread_cond_wait(&buffer->can_read, &buffer->mutex);
+    // }
+
+    if(buffer->used == 0){
+        return 0;
     }
 
     size_t len = buffer->used;

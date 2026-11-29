@@ -121,7 +121,7 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 
 					if (bytes == 0) {
 
-						printf("Received request:\n%s, number of bytes:%d\n", buffer,bytes);
+						printf("Received request:\n%s, number of bytes:%d\n", buffer,bytes);						
 						
 					} else {
 
@@ -145,9 +145,9 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 
 									RESPONSE =							
 									"HTTP/1.1 200 OK\r\n"
-									"Content-Type: text/plain\r\n"
-									"Content-Length: 0"
-									"Connection: close";
+									"Content-Type: text/plain\r\n"									
+									"Connection: close\r\n"
+									"Content-Length: 0\r\n";
 								
 									printf("**** RESPONSE: %s ****\n",RESPONSE);
 
