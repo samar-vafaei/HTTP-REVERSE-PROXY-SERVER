@@ -198,11 +198,11 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 					conn = event.data.ptr;
 
 					// write each connection logs on the shared memory buffer					
-					publish_connection_logs (shm_buffer, conn);
+					publish_connection_logs (shm_buffer, conn);					
 					
-					free(conn);
+					epoll_ctl(epoll_fd, EPOLL_CTL_DEL, conn->client_fd, NULL);					
 					close(client_fd);
-					epoll_ctl(epoll_fd, EPOLL_CTL_DEL, conn->client_fd, NULL);
+					free(conn);
 				}
 			}
 		}
