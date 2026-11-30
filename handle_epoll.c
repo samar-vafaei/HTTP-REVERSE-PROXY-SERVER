@@ -11,7 +11,7 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 	socklen_t addrlen = sizeof(addr);
 	char client_ip[INET_ADDRSTRLEN];
 
-	struct connection_t *conn, *test;
+	struct connection_t *conn;
 	
 	char *RESPONSE;
 	char response[8192] = {0};		
@@ -100,11 +100,11 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 				// HTTP request over established TCP connection
 				if (events[n].events & EPOLLIN) {
 
-					test = event.data.ptr;
+					conn = event.data.ptr;
 					
 					while (1) {
 
-						bytes = recv(test->client_fd, buffer, sizeof(buffer)-1, 0);
+						bytes = recv(conn->client_fd, buffer, sizeof(buffer)-1, 0);
 
 						if (bytes > 0) {
 							// Process received data					
@@ -134,7 +134,7 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 									
 										printf("**** RESPONSE: %s ****\n",RESPONSE);
 
-										printf("Number of bytes sent: %d\n",send(test->client_fd, RESPONSE, strlen(RESPONSE), 0));	
+										printf("Number of bytes sent: %d\n",send(conn->client_fd, RESPONSE, strlen(RESPONSE), 0));	
 									}
 													
 									printf("========== SHARED BUFFER ==========\n");
@@ -164,10 +164,10 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 
 									printf("\n===================================\n");
 
-									printf("Number of bytes sent: %d\n",send(test->client_fd, response, response_len, 0));
+									printf("Number of bytes sent: %d\n",send(conn->client_fd, response, response_len, 0));
 								} else {
 									// handle other incoming HTTP request
-									//collect logs of each connection	
+									// collect logs of each connection	
 									collect_logs(event.data.ptr);															
 								}
 							}				 
@@ -195,14 +195,14 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 				// Peer hangup or write-side shutdown.
 				if (events[n].events & (EPOLLHUP | EPOLLRDHUP)) {
 
-					test = event.data.ptr;
+					conn = event.data.ptr;
 
 					// write each connection logs on the shared memory buffer					
-					publish_connection_logs (shm_buffer, event.data.ptr);
+					publish_connection_logs (shm_buffer, conn);
 					
 					free(conn);
 					close(client_fd);
-					epoll_ctl(epoll_fd, EPOLL_CTL_DEL, test->client_fd, NULL);
+					epoll_ctl(epoll_fd, EPOLL_CTL_DEL, conn->client_fd, NULL);
 				}
 			}
 		}
