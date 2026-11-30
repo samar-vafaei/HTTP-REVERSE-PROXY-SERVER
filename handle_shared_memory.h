@@ -28,6 +28,7 @@ struct shm_buffer_t {
 struct shm_buffer_t *shm_buffer_init(void);
 int publish_connection_logs (struct shm_buffer_t* buffer, struct connection_t* conn);
 ssize_t retrieve_connection_logs (struct shm_buffer_t* buffer, char* destination, size_t max_len);
+void shm_buffer_exit(struct shm_buffer_t* buffer);
 
 #endif
 

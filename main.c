@@ -129,6 +129,9 @@ int main(int argc, char** argv) {
 	// handle worker termination 
 	handle_worker_termination();
 
+	// release shared memory buffer
+	shm_buffer_exit(shm_buffer);
+
 	close(server_fd);
 	close(upstream_fd);
 

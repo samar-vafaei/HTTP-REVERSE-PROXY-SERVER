@@ -148,6 +148,14 @@ ssize_t retrieve_connection_logs (struct shm_buffer_t* buffer, char* destination
     return (ssize_t)len;
 }
 
+// release shared memory buffer
+void shm_buffer_exit(struct shm_buffer_t* buffer){
+
+    if (munmap(buffer, sizeof(struct shm_buffer_t)) == -1) {
+        perror("munmap");
+    }
+}
+
     
 
     
