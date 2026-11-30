@@ -168,7 +168,7 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 								} else {
 									// handle other incoming HTTP request
 									// collect logs of each connection	
-									collect_logs(event.data.ptr);															
+									collect_logs(conn);															
 								}
 							}				 
 						}
