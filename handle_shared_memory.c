@@ -57,22 +57,25 @@ struct shm_buffer_t* shm_buffer_init(void) {
 // write on shared memory buffer
 int publish_connection_logs (struct shm_buffer_t* buffer, struct connection_t* conn) {
 
-    if (conn->log_count == 0 || conn->log_count > SHARED_BUFFER_SIZE)
+    if (conn->log_count == 0)
         return -1;
-
-    pthread_mutex_lock(&buffer->mutex);
-
-    // free space
-    while (SHARED_BUFFER_SIZE - buffer->used < conn->log_count) {
-        pthread_cond_wait(&buffer->can_write, &buffer->mutex);
-    }
-
-    size_t free = SHARED_BUFFER_SIZE - buffer->write_offset;
 
     size_t total_bytes = 0;
     for (size_t i = 0; i < conn->log_count; i++) {
         total_bytes += strlen(conn->logs[i]);
     }
+
+    if (total_bytes > SHARED_BUFFER_SIZE)
+        return -1;
+
+    pthread_mutex_lock(&buffer->mutex);
+
+    // free space
+    while (SHARED_BUFFER_SIZE - buffer->used < total_bytes) {
+        pthread_cond_wait(&buffer->can_write, &buffer->mutex);
+    }
+
+    size_t free = SHARED_BUFFER_SIZE - buffer->write_offset;    
 
     if (free > total_bytes)
         free = total_bytes;
@@ -115,13 +118,13 @@ ssize_t retrieve_connection_logs (struct shm_buffer_t* buffer, char* destination
 
     pthread_mutex_lock(&buffer->mutex);
 
-    // while (buffer->used == 0) {
-    //     pthread_cond_wait(&buffer->can_read, &buffer->mutex);
-    // }
-
-    if(buffer->used == 0){
-        return 0;
+    while (buffer->used == 0) {
+        pthread_cond_wait(&buffer->can_read, &buffer->mutex);
     }
+
+    // if(buffer->used == 0){
+    //     return 0;
+    // }
 
     size_t len = buffer->used;
 
