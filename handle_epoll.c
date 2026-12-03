@@ -55,45 +55,48 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 			// TCP connection
 			if (events[n].data.fd == server_fd) {	
 
-				client_fd = accept4(server_fd, (struct sockaddr *) &addr, &addrlen, SOCK_NONBLOCK | SOCK_CLOEXEC);
+				while(true) {
 
-				if (client_fd == -1) {
+					client_fd = accept4(server_fd, (struct sockaddr *) &addr, &addrlen, SOCK_NONBLOCK | SOCK_CLOEXEC);
 
-					if (errno == EINTR)
-						continue;
+					if (client_fd == -1) {
 
-					if (errno == EAGAIN || errno == EWOULDBLOCK)
+						if (errno == EINTR)
+							continue;
+
+						if (errno == EAGAIN || errno == EWOULDBLOCK)
+							break;
+
+						perror("accept4");
 						break;
-
-					perror("accept4");
-					break;
-				}
+					}
 				
-				// extract client IP 
-				inet_ntop(AF_INET, &addr.sin_addr, client_ip, sizeof(client_ip));
+					// extract client IP 
+					inet_ntop(AF_INET, &addr.sin_addr, client_ip, sizeof(client_ip));
 			  
-				// add client_fd in an epoll interest list
-				event.events = EPOLLIN | EPOLLET | EPOLLHUP | EPOLLRDHUP;
-				event.data.fd = client_fd;		
+					// add client_fd in an epoll interest list
+					event.events = EPOLLIN | EPOLLET | EPOLLHUP | EPOLLRDHUP;
+					event.data.fd = client_fd;		
 
-				conn = malloc(sizeof(struct connection_t));
+					conn = malloc(sizeof(struct connection_t));
 
-				conn->client_fd = client_fd;
+					conn->client_fd = client_fd;
 
-				snprintf(conn->client_ip,
-						sizeof(conn->client_ip),
-						"%s",
-						client_ip);
+					snprintf(conn->client_ip,
+							sizeof(conn->client_ip),
+							"%s",
+							client_ip);
 				
-				conn->pid = getpid();
+					conn->pid = getpid();
 
-				conn->log_count = 0;
+					conn->log_count = 0;
 
-				event.data.ptr = conn;
+					event.data.ptr = conn;
 
-				if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, client_fd, &event) == -1) {
-					perror("epoll_ctl: client_fd");
-					exit(EXIT_FAILURE);
+					if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, client_fd, &event) == -1) {
+						perror("epoll_ctl: client_fd");
+						exit(EXIT_FAILURE);
+					}
 				}
 				
 			} else {
