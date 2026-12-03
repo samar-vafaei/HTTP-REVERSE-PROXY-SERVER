@@ -46,6 +46,10 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 		nfds = epoll_wait(epoll_fd, events, MAX_EVENTS, -1);
 
 		if (nfds == -1) {
+
+			if (errno == EINTR)
+				continue;
+
 			perror("epoll_wait");
 			exit(EXIT_FAILURE);
 		}
@@ -55,7 +59,7 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 			// TCP connection
 			if (events[n].data.fd == server_fd) {	
 
-				while(true) {
+				while(1) {
 
 					client_fd = accept4(server_fd, (struct sockaddr *) &addr, &addrlen, SOCK_NONBLOCK | SOCK_CLOEXEC);
 
@@ -76,9 +80,16 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 			  
 					// add client_fd in an epoll interest list
 					event.events = EPOLLIN | EPOLLET | EPOLLHUP | EPOLLRDHUP;
-					event.data.fd = client_fd;		
+					event.data.fd = client_fd;
 
 					conn = malloc(sizeof(struct connection_t));
+
+					if (conn == NULL) {
+
+						perror("malloc");
+						close(client_fd);
+						continue;
+					}
 
 					conn->client_fd = client_fd;
 
@@ -94,7 +105,12 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 					event.data.ptr = conn;
 
 					if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, client_fd, &event) == -1) {
+
 						perror("epoll_ctl: client_fd");
+
+						close(client_fd);
+						free(conn);
+
 						exit(EXIT_FAILURE);
 					}
 				}
@@ -204,7 +220,7 @@ void worker_event_loop(int server_fd, struct shm_buffer_t *shm_buffer) {
 					publish_connection_logs (shm_buffer, conn);					
 					
 					epoll_ctl(epoll_fd, EPOLL_CTL_DEL, conn->client_fd, NULL);					
-					close(client_fd);
+					close(conn->client_fd);
 					free(conn);
 				}
 			}
